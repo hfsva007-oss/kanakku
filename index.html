@@ -244,7 +244,7 @@ button.kv{text-align:left;color:inherit}
 <script>
 (function(){
 'use strict';
-const KEY='kanakku.v1', VERSION='3.1', SHORTCUT='Kanakku Reminder';
+const KEY='kanakku.v1', VERSION='3.2', SHORTCUT='Kanakku Reminder';
 const DEFAULT_CATS=[['food','Food','🍛'],['groceries','Groceries','🛒'],['transport','Transport','🚕'],['fuel','Fuel','⛽'],['bills','Bills & recharge','🧾'],['rent','Rent','🏠'],['shopping','Shopping','🛍️'],['health','Health','💊'],['family','Family','👨‍👩‍👧'],['fun','Entertainment','🎬'],['education','Education','📚'],['other','Other','📦']].map(([id,name,icon])=>({id,name,icon}));
 const INC_SRC=[['salary','Salary','💼'],['business','Business','🏪'],['freelance','Freelance','💻'],['refund','Refund / cashback','↩️'],['gift','Gift','🎁'],['interest','Interest','🏦'],['rent','Rent received','🏠'],['other','Other','💰']].map(([id,name,icon])=>({id,name,icon}));
 const METHOD_NAMES={cash:'Cash',upi:'GPay / UPI',ccard:'Credit card',dcard:'Debit card',bank:'Bank transfer',other:'Other'};
@@ -353,7 +353,7 @@ function migrate(d){
     const total=int(x.total,1,600);
     return {id:String(x.id||uid()).slice(0,40),title:str(x.title,50)||'EMI',lender:str(x.lender,50),amt:num(x.amt),total,
       paid0:int(x.paid0,0,total),recv0:int(x.recv0,0,total),firstDue:isDate(x.firstDue)?x.firstDue:todayStr(),
-      pk:x.pk?personFor(x.pk,x.person):null,note:str(x.note,120),acct:str(x.acct,40),recvAcct:str(x.recvAcct,40),extra:num(x.extra),auto:!!x.auto,
+      pk:x.pk?personFor(x.pk,x.person):null,note:str(x.note,120),acct:str(x.acct,40),recvAcct:str(x.recvAcct,40),extra:num(x.extra),auto:!!x.auto,remind:!!x.remind,alertedFor:isDate(x.alertedFor)?x.alertedFor:'',
       log:(Array.isArray(x.log)?x.log:[]).filter(l=>l&&(l.t==='paid'||l.t==='recv')).map(l=>({t:l.t,date:isDate(l.date)?l.date:todayStr(),acct:str(l.acct,40),auto:!!l.auto})),ts:+x.ts||0};
   }).filter(x=>x.amt>0);
   const numAny=v=>{v=+v;return isFinite(v)?round2(v):0;};
@@ -611,6 +611,7 @@ function phoneAlert(title,date,time){
   return true;
 }
 const alertRow=(id,checked)=>S.settings.alertsOn?`<label class="field"><span class="l grow">All-day alert on that date</span><input type="checkbox" class="switch" id="${id}" ${checked?'checked':''}></label>`:'';
+function emiAlertNext(e,force){const nd=emiNext(e);if(!nd||(!force&&e.alertedFor===nd))return false;e.alertedFor=nd;save();return phoneAlert(emiAlertTitle(e),nd);}
 const emiAlertTitle=e=>{const p=emiPaid(e),nm=e.pk?person(e.pk).name:'',a=acctOf(e.acct);return `${e.title}: EMI ${p+1} of ${e.total}, ${money(emiPer(e))}`+(a?' on '+acctShort(a):(e.lender?' to '+e.lender:''))+(nm?'. Collect from '+nm:'');};
 
 /* ---------- ui state ---------- */
@@ -755,7 +756,7 @@ function emiCard(e){
   x+=`<div class="small muted">${p<e.total?money((e.total-p)*per)+' left to pay ('+plural(e.total-p,'EMI','EMIs')+')':'All '+e.total+' EMIs paid'+(a?' on '+esc(acctShort(a)):(e.lender?' to '+esc(e.lender):''))}</div>`;
   if(e.pk)x+=`<div class="small" style="margin-top:6px">${esc(nm)} has paid you <b>${r} of ${e.total}</b>${b>0?` · <b class="red">${plural(b,'EMI','EMIs')} behind (${money(b*per)})</b>`:''}${r<e.total?` · ${money((e.total-r)*per)} still to come`:''}</div>`;
   const nd=emiNext(e);
-  if(nd)x+=`<div class="small muted" style="margin-top:4px">Next: EMI ${p+1} of ${e.total} on <b style="color:var(--text)">${esc(fmtDate(nd))}</b>${auto?` · adds itself to ${esc(acctShort(a))}`:''}</div>`;
+  if(nd)x+=`<div class="small muted" style="margin-top:4px">Next: EMI ${p+1} of ${e.total} on <b style="color:var(--text)">${esc(fmtDate(nd))}</b>${auto?` · adds itself to ${esc(acctShort(a))}`:''}${e.remind&&S.settings.alertsOn?' · 🔔 monthly alert':''}</div>`;
   x+=`<div class="entry-actions">${e.pk&&r<e.total?`<button class="${b>0||(i&&i.n<=3)?'main':''}" data-act="emi-recv" data-id="${esc(e.id)}">Money credited</button>`:''}${p<e.total&&!auto?`<button class="main" data-act="emi-paid" data-id="${esc(e.id)}">Paid to ${(a&&a.type==='card')||(e.lender&&/card/i.test(e.lender))?'card':'bank'}</button>`:''}<button data-act="emi-detail" data-id="${esc(e.id)}">Details</button></div></div>`;
   return x;
 }
@@ -1139,8 +1140,9 @@ ${hasAccts()?`<div class="group-label">EMI is on</div>${acctChips('macct',e?(e.a
 <div class="field" id="m-recv-row" ${whose==='other'?'':'hidden'}><label for="m-recv">Received from them</label><input id="m-recv" inputmode="numeric" placeholder="Same as paid" value="${e&&e.pk?r:''}" autocomplete="off"></div>
 <div class="field"><label for="m-next">Next due date</label><input type="date" id="m-next" value="${esc(nd)}"></div>
 ${hasAccts()?`<label class="field"><span class="l grow">Add automatically on each due date</span><input type="checkbox" class="switch" id="m-auto" ${!e||e.auto?'checked':''}></label>`:''}
-${e?'':alertRow('m-alert',true)}
+${S.settings.alertsOn?`<label class="field"><span class="l grow">Phone alert every month until it’s finished</span><input type="checkbox" class="switch" id="m-remind" ${!e||e.remind?'checked':''}></label>`:''}
 <div class="field"><label for="m-note">Note</label><input id="m-note" placeholder="Optional" maxlength="120" autocomplete="off" value="${e?esc(e.note):''}"></div></div>
+${S.settings.alertsOn?'':'<p class="hint">Each EMI shows under Reminders on Home every month until it’s finished. For a phone notification too, turn on <b>Phone alerts</b> in Settings.</p>'}
 <p class="hint">Example: a 10-month EMI where 6 are done. Enter 10 and 6, and the next due date. Put the interest GST or other monthly charges in <b>Extra each month</b>. If the EMI is on a card, each month on the due date the EMI plus charges is added to that card's bill by itself and the count moves to 7 of 10. Tap <b>Money credited</b> when the person pays you.</p>
 ${e?`<button class="btn danger" data-act="del-emi" data-id="${esc(e.id)}">Delete this EMI</button>`:''}`;
     return {html,mount(sh){mountAmt(sh,!e);}};
@@ -1173,9 +1175,9 @@ function emiPaySheet(id,kind){
     const a0=acctOf(def)?def:'',keep=recv?!!e.recvAcct:!!e.acct;
     return {html:`<div class="sheet-head"><button data-act="close">Cancel</button><h2>${recv?'Money credited':'EMI paid'}</h2><button class="primary" data-act="emi-pay-save" data-id="${esc(e.id)}" data-kind="${recv?'recv':'paid'}">Save</button></div>
 <div class="card found"><div class="v ${recv?'green':''}">${recv?'+':''}${money(per)}</div><div class="who">${esc(e.title)}: EMI ${n} of ${e.total}</div><div class="meta">${esc([recv?'From '+nm:(e.lender?'To '+e.lender:''),e.extra?'includes '+money(e.extra)+' charges':''].filter(Boolean).join(' · '))}</div></div>
-<div class="group-label">${recv?'Money went into':'Account debited'}</div>${acctChips('epacct',a0,recv?['bank','cash']:['bank','card','cash'],true)}
-<div class="form"><div class="field"><label for="ep-date">Date</label><input type="date" id="ep-date" value="${todayStr()}"></div><label class="field"><span class="l grow">Use this account every month</span><input type="checkbox" class="switch" id="ep-keep" ${keep||!a0?'checked':''}></label></div>
-<p class="hint">${recv?'This amount is added to the account you pick.':'This amount is taken out of the account you pick. If the EMI is billed to a credit card, pick the card, and pay the card bill later from your bank.'}</p>`};
+${hasAccts()?`<div class="group-label">${recv?'Money went into':'Account debited'}</div>${acctChips('epacct',a0,recv?['bank','cash']:['bank','card','cash'],true)}`:''}
+<div class="form"><div class="field"><label for="ep-date">Date</label><input type="date" id="ep-date" value="${todayStr()}"></div>${hasAccts()?`<label class="field"><span class="l grow">Use this account every month</span><input type="checkbox" class="switch" id="ep-keep" ${keep||!a0?'checked':''}></label>`:''}</div>
+<p class="hint">${recv?(hasAccts()?'This amount is added to the account you pick.':'Tap Save to mark it as received.'):(hasAccts()?'This amount is taken out of the account you pick. If the EMI is billed to a credit card, pick the card, and pay the card bill later from your bank.':'Tap Save to mark this EMI as paid.')}${!recv&&e.remind&&S.settings.alertsOn&&n<e.total?' The phone alert for next month is set right after.':''}</p>`};
   };
 }
 function alertGuideSheet(){
@@ -1564,7 +1566,7 @@ const A={
     const ev=$('#m-extra',sh).value.trim(),extra=ev===''?0:parseAmt(ev);
     if(!(extra>=0)){toast('Extra charges must be a number');return;}
     const macct=$('[data-group=macct]',sh)?(pick(sh,'macct')||''):null,mracct=$('[data-group=mracct]',sh)?(pick(sh,'mracct')||''):null;
-    const autoEl=$('#m-auto',sh),autoOn=!!(autoEl&&autoEl.checked);
+    const autoEl=$('#m-auto',sh),autoOn=!!(autoEl&&autoEl.checked),remEl=$('#m-remind',sh);
     if(!lender&&macct)lender=acctShort(acctOf(macct)).slice(0,50);
     if(!(amt>0)){toast('Enter the monthly EMI amount');$('#m-amt',sh).focus();return;}
     if(!(total>=1&&total<=600)){toast('Enter the total number of EMIs');$('#m-total',sh).focus();return;}
@@ -1586,11 +1588,14 @@ const A={
       Object.assign(e,{title:title||lender||'EMI',lender,amt,total,paid0:paidN-lp,recv0:pk?recvN-lr:0,pk,note:noteTxt,extra});
       if(macct!==null){e.acct=macct;e.auto=!!(macct&&autoOn);}if(mracct!==null)e.recvAcct=pk?mracct:'';
       if(next)e.firstDue=firstDue;
-      save();afterSheetChange();const posted=autoPostEMIs();render();toast(posted.length?posted[posted.length-1]:'Saved');return;
+      if(remEl)e.remind=remEl.checked;
+      save();afterSheetChange();const posted=autoPostEMIs();render();toast(posted.length?posted[posted.length-1]:'Saved');
+      if(e.remind&&S.settings.alertsOn)emiAlertNext(e);
+      return;
     }
-    e={id:uid(),title:title||lender||'EMI',lender,amt,total,paid0:paidN,recv0:recvN,firstDue,pk,note:noteTxt,extra,acct:macct||'',recvAcct:pk?(mracct||''):'',auto:!!(macct&&autoOn),log:[],ts:Date.now()};
+    e={id:uid(),title:title||lender||'EMI',lender,amt,total,paid0:paidN,recv0:recvN,firstDue,pk,note:noteTxt,extra,acct:macct||'',recvAcct:pk?(mracct||''):'',auto:!!(macct&&autoOn),log:[],remind:!!(remEl&&remEl.checked),alertedFor:'',ts:Date.now()};
     S.emis.push(e);ui.dir='emi';save();popSheet();const posted=autoPostEMIs();render();toast(posted.length?posted[posted.length-1]:`EMI added: ${paidN} of ${total} paid`);
-    const al=$('#m-alert',sh);if(al&&al.checked&&emiNext(e))phoneAlert(emiAlertTitle(e),emiNext(e));
+    if(e.remind&&S.settings.alertsOn)emiAlertNext(e);
   },
   'del-emi'(b){
     if(!ask('Delete this EMI and its history?'))return;
@@ -1607,13 +1612,14 @@ const A={
     save();popSheet();render();
     const a=acctOf(acct),where=a?(recv?' into ':(a.type==='card'?' on ':' from '))+acctShort(a):'';
     if(recv){toast(`Money credited: EMI ${n} of ${e.total}${where}`);return;}
-    const nd=emiNext(e),msg=nd?`EMI ${n} of ${e.total} paid${where}. Next on ${fmtDate(nd)}`:`All ${e.total} EMIs paid 🎉`;
-    if(nd&&S.settings.alertsOn)toast(msg,{label:'Set alert',fn:()=>phoneAlert(emiAlertTitle(e),nd)});else toast(msg);
+    const nd=emiNext(e),msg=nd?`EMI ${n} of ${e.total} paid${where}. Next on ${fmtDate(nd)}`:`All ${e.total} EMIs paid. Finished 🎉`;
+    toast(msg);
+    if(nd&&S.settings.alertsOn){if(e.remind)emiAlertNext(e);else toast(msg,{label:'Set alert',fn:()=>emiAlertNext(e,true)});}
   },
   'emi-recv'(b){
     const e=S.emis.find(x=>x.id===b.dataset.id);if(!e||!e.pk)return;
     const r=emiRecv(e);if(r>=e.total)return;
-    if(hasAccts()){pushSheet(emiPaySheet(e.id,'recv'));return;}
+    pushSheet(emiPaySheet(e.id,'recv'));return;
     const nm=person(e.pk).name;
     if(!ask(`Did ${nm} pay EMI ${r+1} of ${e.total} (${money(emiPer(e))}) for ${e.title}?`))return;
     e.log.push({t:'recv',date:todayStr(),acct:e.recvAcct||'',auto:false});save();
@@ -1623,7 +1629,7 @@ const A={
   'emi-paid'(b){
     const e=S.emis.find(x=>x.id===b.dataset.id);if(!e)return;
     const p=emiPaid(e);if(p>=e.total)return;
-    if(hasAccts()){pushSheet(emiPaySheet(e.id,'paid'));return;}
+    pushSheet(emiPaySheet(e.id,'paid'));return;
     if(!ask(`Confirm EMI ${p+1} of ${e.total} (${money(emiPer(e))}) is paid${e.lender?' to '+e.lender:''}?`))return;
     e.log.push({t:'paid',date:todayStr(),acct:'',auto:false});save();
     if(stack.length)showSheet();render();
@@ -1645,7 +1651,7 @@ const A={
     e.log.splice(i,1);let msg='Removed';if(l.t==='paid'&&l.auto&&e.auto){e.auto=false;msg='Removed. Automatic adding is now off for this EMI.';}
     save();showSheet();render();toast(msg);
   },
-  'emi-alert'(b){const e=S.emis.find(x=>x.id===b.dataset.id);if(e&&emiNext(e))phoneAlert(emiAlertTitle(e),emiNext(e));},
+  'emi-alert'(b){const e=S.emis.find(x=>x.id===b.dataset.id);if(e&&emiNext(e))emiAlertNext(e,true);},
   owe(b){pushSheet(oweSheet(b.dataset.id));},
   'owe-fill'(b){const i=$('#o-amt');i.value=b.dataset.v;sizeAmt(i);},
   'save-owe'(b){
@@ -1853,10 +1859,11 @@ document.addEventListener('click',ev=>{
 });
 document.addEventListener('change',ev=>{const el=ev.target.closest('[data-change]');if(el&&C[el.dataset.change])C[el.dataset.change](el);});
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&stack.length)popSheet();});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){const posted=autoPostEMIs();if(!stack.length)render();updateBadge();if(posted.length)toast(posted[0]+(posted.length>1?` (+${posted.length-1} more)`:''));}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){const posted=autoPostEMIs();if(!stack.length)render();updateBadge();if(posted.length)toast(posted[0]+(posted.length>1?` (+${posted.length-1} more)`:''));offerAutoAlerts();}});
+function offerAutoAlerts(){if(!S.settings.alertsOn)return;const e=S.emis.find(x=>x.remind&&x.auto&&acctOf(x.acct)&&emiNext(x)&&x.alertedFor!==emiNext(x));if(e)setTimeout(()=>toast(`${e.title}: set the phone alert for ${fmtDate(emiNext(e))}?`,{label:'Set alert',fn:()=>emiAlertNext(e)}),2600);}
 window.addEventListener('storage',ev=>{if(ev.key===KEY){S=load();if(!stack.length)render();}});
 
-{const posted=autoPostEMIs();render();updateBadge();if(posted.length)toast(posted[0]+(posted.length>1?` (+${posted.length-1} more)`:''));}
+{const posted=autoPostEMIs();render();updateBadge();if(posted.length)toast(posted[0]+(posted.length>1?` (+${posted.length-1} more)`:''));offerAutoAlerts();}
 
 if('serviceWorker' in navigator&&!inFrame&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
   navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(ui.tab==='settings'&&!stack.length)render();}).catch(()=>{});
