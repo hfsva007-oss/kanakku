@@ -1,6 +1,6 @@
 /* Kanakku service worker: keeps the app available with no internet.
    Change VERSION whenever you upload a new index.html so phones pick it up. */
-const VERSION = 'kanakku-v2.0';
+const VERSION = 'kanakku-v3.0';
 const ASSETS = [
   './',
   './index.html',
