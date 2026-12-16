@@ -244,7 +244,7 @@ button.kv{text-align:left;color:inherit}
 <script>
 (function(){
 'use strict';
-const KEY='kanakku.v1', VERSION='3.0', SHORTCUT='Kanakku Reminder';
+const KEY='kanakku.v1', VERSION='3.1', SHORTCUT='Kanakku Reminder';
 const DEFAULT_CATS=[['food','Food','🍛'],['groceries','Groceries','🛒'],['transport','Transport','🚕'],['fuel','Fuel','⛽'],['bills','Bills & recharge','🧾'],['rent','Rent','🏠'],['shopping','Shopping','🛍️'],['health','Health','💊'],['family','Family','👨‍👩‍👧'],['fun','Entertainment','🎬'],['education','Education','📚'],['other','Other','📦']].map(([id,name,icon])=>({id,name,icon}));
 const INC_SRC=[['salary','Salary','💼'],['business','Business','🏪'],['freelance','Freelance','💻'],['refund','Refund / cashback','↩️'],['gift','Gift','🎁'],['interest','Interest','🏦'],['rent','Rent received','🏠'],['other','Other','💰']].map(([id,name,icon])=>({id,name,icon}));
 const METHOD_NAMES={cash:'Cash',upi:'GPay / UPI',ccard:'Credit card',dcard:'Debit card',bank:'Bank transfer',other:'Other'};
@@ -360,7 +360,7 @@ function migrate(d){
   b.accounts=(Array.isArray(d.accounts)?d.accounts:[]).filter(a=>a&&typeof a==='object'&&a.id).map(a=>({id:String(a.id).slice(0,40),type:['bank','card','cash'].includes(a.type)?a.type:'bank',name:str(a.name,40)||'Account',last4:String(a.last4||'').replace(/\D/g,'').slice(-4),opening:numAny(a.opening),limit:num(a.limit),dueDay:int(a.dueDay,0,31),ts:+a.ts||0}));
   if(b.accounts.length&&!b.accounts.some(a=>a.type==='cash'))b.accounts.unshift({id:'cash',type:'cash',name:'Cash',last4:'',opening:0,limit:0,dueDay:0,ts:0});
   b.moves=(Array.isArray(d.moves)?d.moves:[]).filter(m=>m&&typeof m==='object').map(m=>({id:String(m.id||uid()).slice(0,40),kind:['transfer','cardpay','atm'].includes(m.kind)?m.kind:'transfer',from:str(m.from,40),to:str(m.to,40),amt:num(m.amt),date:isDate(m.date)?m.date:todayStr(),note:str(m.note,120),ref:str(m.ref,40),ts:+m.ts||0})).filter(m=>m.amt>0);
-  b.settings.lastAcct=str(s.lastAcct,40);b.settings.lastIncAcct=str(s.lastIncAcct,40);b.settings.lastDueAcct=str(s.lastDueAcct,40);
+  b.settings.lastAcct=str(s.lastAcct,40);b.settings.lastIncAcct=str(s.lastIncAcct,40);b.settings.lastDueAcct=str(s.lastDueAcct,40);b.settings.lastEmiAcct=str(s.lastEmiAcct,40);
   return b;
 }
 function load(){try{const raw=storageOK&&localStorage.getItem(KEY);return raw?migrate(JSON.parse(raw)):blank();}catch(e){return blank();}}
@@ -410,7 +410,7 @@ function acctFlow(id){
   for(const e of S.expenses)if(e.acct===id)f-=outflow(e);
   for(const e of S.income)if(e.acct===id)f+=e.amt;
   for(const d of S.dues){if(d.acct===id)f+=d.dir==='get'?-d.amt:d.amt;for(const p of d.payments)if(p.acct===id)f+=d.dir==='get'?p.amt:-p.amt;}
-  for(const e of S.emis){const per=emiPer(e);for(const l of e.log){if(l.t==='paid'&&e.acct===id)f-=per;if(l.t==='recv'&&l.acct===id)f+=per;}}
+  for(const e of S.emis){const per=emiPer(e);for(const l of e.log){if(l.t==='paid'&&(l.acct||e.acct)===id)f-=per;if(l.t==='recv'&&l.acct===id)f+=per;}}
   for(const m of S.moves){if(m.from===id)f-=m.amt;if(m.to===id)f+=m.amt;}
   return round2(f);
 }
@@ -438,7 +438,7 @@ function acctActivity(id){
     for(const p of d.payments)if(p.acct===id)L.push({date:p.date,ts:0,amt:d.dir==='get'?p.amt:-p.amt,title:(d.dir==='get'?'Got back from ':'Paid back to ')+person(d.pk).name,sub:p.note,act:'edit-pay',aid:d.id,pid:p.id});
   }
   for(const e of S.emis){let pc=e.paid0,rc=e.recv0;for(const l of e.log){
-    if(l.t==='paid'){pc++;if(e.acct===id)L.push({date:l.date,ts:0,amt:-emiPer(e),title:`${e.title}: EMI ${pc} of ${e.total}`,sub:(e.extra?'Includes '+money(e.extra)+' charges':'')+(l.auto?(e.extra?' · ':'')+'Added automatically':''),act:'emi-detail',aid:e.id});}
+    if(l.t==='paid'){pc++;if((l.acct||e.acct)===id)L.push({date:l.date,ts:0,amt:-emiPer(e),title:`${e.title}: EMI ${pc} of ${e.total}`,sub:(e.extra?'Includes '+money(e.extra)+' charges':'')+(l.auto?(e.extra?' · ':'')+'Added automatically':''),act:'emi-detail',aid:e.id});}
     else{rc++;if(l.acct===id)L.push({date:l.date,ts:0,amt:emiPer(e),title:`${person(e.pk).name} paid EMI ${rc}`,sub:e.title,act:'emi-detail',aid:e.id});}
   }}
   for(const m of S.moves){if(m.from===id)L.push({date:m.date,ts:m.ts,amt:-m.amt,title:moveTitle(m,'out'),sub:m.note,act:'edit-move',aid:m.id});if(m.to===id)L.push({date:m.date,ts:m.ts,amt:m.amt,title:moveTitle(m,'in'),sub:m.note,act:'edit-move',aid:m.id});}
@@ -1152,7 +1152,7 @@ function emiDetailSheet(id){
     const e=S.emis.find(x=>x.id===id);if(!e)return {html:''};
     const nm=e.pk?person(e.pk).name:'',per=emiPer(e),a=acctOf(e.acct);
     let pc=e.paid0,rc=e.recv0;
-    const hist=e.log.map((l,i)=>{const n=l.t==='paid'?++pc:++rc;return {i,date:l.date,text:l.t==='paid'?`EMI ${n} ${a?(a.type==='card'?'added to ':'paid from ')+acctShort(a):'paid'+(e.lender?' to '+e.lender:'')}${l.auto?' (automatic)':''}`:`${nm||'They'} paid EMI ${n}${acctOf(l.acct)?' into '+acctShort(acctOf(l.acct)):''}`};}).reverse();
+    const hist=e.log.map((l,i)=>{const n=l.t==='paid'?++pc:++rc;const la=acctOf(l.acct)||a;return {i,date:l.date,text:l.t==='paid'?`EMI ${n} ${la?(la.type==='card'?'added to ':'paid from ')+acctShort(la):'paid'+(e.lender?' to '+e.lender:'')}${l.auto?' (automatic)':''}`:`${nm||'They'} paid EMI ${n}${acctOf(l.acct)?' into '+acctShort(acctOf(l.acct)):''}`};}).reverse();
     const p=emiPaid(e),r=emiRecv(e);
     let h=`<div class="sheet-head"><button data-act="close">Close</button><h2>${esc(e.title)}</h2><button class="primary" data-act="edit-emi" data-id="${esc(e.id)}">Edit</button></div>`;
     h+=emiCard(e);
@@ -1165,6 +1165,19 @@ function emiDetailSheet(id){
   };
 }
 
+function emiPaySheet(id,kind){
+  return ()=>{
+    const e=S.emis.find(x=>x.id===id);if(!e)return {html:''};
+    const recv=kind==='recv',n=(recv?emiRecv(e):emiPaid(e))+1,per=emiPer(e),nm=e.pk?person(e.pk).name:'';
+    const def=recv?(e.recvAcct||S.settings.lastIncAcct):(e.acct||S.settings.lastEmiAcct||S.settings.lastAcct);
+    const a0=acctOf(def)?def:'',keep=recv?!!e.recvAcct:!!e.acct;
+    return {html:`<div class="sheet-head"><button data-act="close">Cancel</button><h2>${recv?'Money credited':'EMI paid'}</h2><button class="primary" data-act="emi-pay-save" data-id="${esc(e.id)}" data-kind="${recv?'recv':'paid'}">Save</button></div>
+<div class="card found"><div class="v ${recv?'green':''}">${recv?'+':''}${money(per)}</div><div class="who">${esc(e.title)}: EMI ${n} of ${e.total}</div><div class="meta">${esc([recv?'From '+nm:(e.lender?'To '+e.lender:''),e.extra?'includes '+money(e.extra)+' charges':''].filter(Boolean).join(' · '))}</div></div>
+<div class="group-label">${recv?'Money went into':'Account debited'}</div>${acctChips('epacct',a0,recv?['bank','cash']:['bank','card','cash'],true)}
+<div class="form"><div class="field"><label for="ep-date">Date</label><input type="date" id="ep-date" value="${todayStr()}"></div><label class="field"><span class="l grow">Use this account every month</span><input type="checkbox" class="switch" id="ep-keep" ${keep||!a0?'checked':''}></label></div>
+<p class="hint">${recv?'This amount is added to the account you pick.':'This amount is taken out of the account you pick. If the EMI is billed to a credit card, pick the card, and pay the card bill later from your bank.'}</p>`};
+  };
+}
 function alertGuideSheet(){
   return ()=>({html:`<div class="sheet-head"><button data-act="close">Close</button><h2>Phone alerts</h2><button class="primary" data-act="alerts-done">${S.settings.alertsOn?'Done':'Turn on'}</button></div>
 <p style="margin:4px 4px 10px">Make this shortcut once in Apple's <b>Shortcuts</b> app. For each reminder, it adds an <b>all-day item to your Calendar</b> on the due date and <b>one morning notification</b> in Reminders.</p>
@@ -1583,9 +1596,24 @@ const A={
     if(!ask('Delete this EMI and its history?'))return;
     S.emis=S.emis.filter(x=>x.id!==b.dataset.id);save();hideSheet();render();toast('Deleted');
   },
+  'emi-pay-save'(b){
+    const sh=$('#sheet'),e=S.emis.find(x=>x.id===b.dataset.id);if(!e)return popSheet();
+    const recv=b.dataset.kind==='recv',done=recv?emiRecv(e)>=e.total:emiPaid(e)>=e.total;if(done)return popSheet();
+    const acct=pick(sh,'epacct')||'',dv=$('#ep-date',sh).value,date=isDate(dv)?dv:todayStr(),keep=$('#ep-keep',sh);
+    const n=(recv?emiRecv(e):emiPaid(e))+1;
+    e.log.push({t:recv?'recv':'paid',date,acct,auto:false});
+    if(keep&&keep.checked&&acct){if(recv)e.recvAcct=acct;else e.acct=acct;}
+    if(acct){if(recv)S.settings.lastIncAcct=acct;else S.settings.lastEmiAcct=acct;}
+    save();popSheet();render();
+    const a=acctOf(acct),where=a?(recv?' into ':(a.type==='card'?' on ':' from '))+acctShort(a):'';
+    if(recv){toast(`Money credited: EMI ${n} of ${e.total}${where}`);return;}
+    const nd=emiNext(e),msg=nd?`EMI ${n} of ${e.total} paid${where}. Next on ${fmtDate(nd)}`:`All ${e.total} EMIs paid 🎉`;
+    if(nd&&S.settings.alertsOn)toast(msg,{label:'Set alert',fn:()=>phoneAlert(emiAlertTitle(e),nd)});else toast(msg);
+  },
   'emi-recv'(b){
     const e=S.emis.find(x=>x.id===b.dataset.id);if(!e||!e.pk)return;
     const r=emiRecv(e);if(r>=e.total)return;
+    if(hasAccts()){pushSheet(emiPaySheet(e.id,'recv'));return;}
     const nm=person(e.pk).name;
     if(!ask(`Did ${nm} pay EMI ${r+1} of ${e.total} (${money(emiPer(e))}) for ${e.title}?`))return;
     e.log.push({t:'recv',date:todayStr(),acct:e.recvAcct||'',auto:false});save();
@@ -1595,6 +1623,7 @@ const A={
   'emi-paid'(b){
     const e=S.emis.find(x=>x.id===b.dataset.id);if(!e)return;
     const p=emiPaid(e);if(p>=e.total)return;
+    if(hasAccts()){pushSheet(emiPaySheet(e.id,'paid'));return;}
     if(!ask(`Confirm EMI ${p+1} of ${e.total} (${money(emiPer(e))}) is paid${e.lender?' to '+e.lender:''}?`))return;
     e.log.push({t:'paid',date:todayStr(),acct:'',auto:false});save();
     if(stack.length)showSheet();render();
